@@ -13,15 +13,20 @@ import (
 	"github.com/xssnick/tonutils-go/tvm/cell"
 )
 
-// testdata/*.json are real testnet transactions of the full scenario (master
-// kQD8W1…, contracts 2.2.0): deploy master (three attempts, the first one
-// deploys), create a root statement, a pro argument, a pro argument "Delete me"
-// that gets a 0.1 vote and is deleted (the vote is then withdrawn), a con
-// argument; vote 0.5 for the root, add 0.2, revoke 0.3, revoke all, donate 0.1,
-// replace the root's link twice. Transactions from strangers' wallets (testnet
-// bots probing new contracts) are left out. Destroyed accounts were fetched
-// starting from a known transaction (toncenter v2 getTransactions with lt+hash).
-var wallet = address.MustParseAddr("0QDYVkbXA-Iix_5RcZpa2RSFRnU_U5ik1GA9pP-RpytyST7z")
+// testdata/*.json are real mainnet transactions of the first scenario (master
+// EQBAO9…, contracts 2.3.0, 2026-12-06): the owner deploys the master; another
+// wallet (the author) asks the question "Is the US government hiding its
+// contact with aliens?" with a link, adds three pro arguments and one con,
+// votes 1 GRAM for the first pro argument and 1 GRAM for the second, then
+// takes 0.5 of the second back. Fetched with toncenter v2 getTransactions.
+// Deletion, donations, link changes and revoking a whole vote are not in it
+// yet: their parsing is tested on hand-built messages below.
+var (
+	owner  = address.MustParseAddr("EQAgxEfmGnKGbq1EyeyEXp9Bneml6_oWNIRgIFoaHsItM57j")
+	author = address.MustParseAddr("UQDq8S9aGJGnA4gng3fDsuqF4EYMlIIIYYN-RzVLYffxhasn")
+)
+
+const question = "Is the US government hiding its contact with aliens?"
 
 type fixture struct {
 	Address      string
@@ -76,7 +81,7 @@ func loadFixture(t *testing.T, name string) (*address.Address, []Tx) {
 func requireCurrentFixtures(t *testing.T) {
 	t.Helper()
 	master, _ := loadFixture(t, "master")
-	if !mustCode(t).MasterAddress(wallet).Equals(master) {
+	if !mustCode(t).MasterAddress(owner).Equals(master) {
 		t.Skip("testdata was recorded on an older contract version; re-record the scenario on the current master")
 	}
 }
@@ -110,30 +115,32 @@ func ton(s string) *big.Int {
 	return new(big.Int).Div(new(big.Int).Mul(v.Num(), big.NewInt(1_000_000_000)), v.Denom())
 }
 
-func TestDerivedAddressesMatchTestnet(t *testing.T) {
+func TestDerivedAddressesMatchMainnet(t *testing.T) {
 	requireCurrentFixtures(t)
 	code := mustCode(t)
 
 	master, _ := loadFixture(t, "master")
 	root, _ := loadFixture(t, "root")
 	argPro, _ := loadFixture(t, "arg_pro")
+	argPro2, _ := loadFixture(t, "arg_pro2")
+	argPro3, _ := loadFixture(t, "arg_pro3")
 	argCon, _ := loadFixture(t, "arg_con")
-	argDeleted, _ := loadFixture(t, "arg_deleted")
 	vote, _ := loadFixture(t, "vote")
-	voteDeleted, _ := loadFixture(t, "vote_deleted")
+	vote2, _ := loadFixture(t, "vote2")
 
 	cases := []struct {
 		name     string
 		derived  *address.Address
 		expected *address.Address
 	}{
-		{"master", code.MasterAddress(wallet), master},
+		{"master", code.MasterAddress(owner), master},
 		{"root", code.StatementAddress(master, 0, true), root},
-		{"pro argument", code.StatementAddress(root, 0, true), argPro},
-		{"deleted pro argument", code.StatementAddress(root, 1, true), argDeleted},
-		{"con argument", code.StatementAddress(root, 0, false), argCon},
-		{"vote", code.VoteAddress(root, wallet), vote},
-		{"vote on the deleted argument", code.VoteAddress(argDeleted, wallet), voteDeleted},
+		{"pro argument #0", code.StatementAddress(root, 0, true), argPro},
+		{"pro argument #1", code.StatementAddress(root, 1, true), argPro2},
+		{"pro argument #2", code.StatementAddress(root, 2, true), argPro3},
+		{"con argument #0", code.StatementAddress(root, 0, false), argCon},
+		{"vote for pro #0", code.VoteAddress(argPro, author), vote},
+		{"vote for pro #1", code.VoteAddress(argPro2, author), vote2},
 	}
 	for _, c := range cases {
 		if !c.derived.Equals(c.expected) {
@@ -146,27 +153,25 @@ func TestMasterTransactions(t *testing.T) {
 	requireCurrentFixtures(t)
 	code := mustCode(t)
 	master, txs := loadFixture(t, "master")
-	if len(txs) < 2 {
-		t.Fatalf("expected deploys + 1 statement, got %d txs", len(txs))
+	if len(txs) != 2 {
+		t.Fatalf("expected the deploy and 1 question, got %d txs", len(txs))
 	}
 
-	// the deploy, repeated by the deploy script; the repeats are plain transfers
-	for _, deploy := range txs[:len(txs)-1] {
-		if !deploy.Success || deploy.In.Body.BitsSize() != 0 {
-			t.Errorf("deploy %d: success=%v, expected an empty body", deploy.LT, deploy.Success)
-		}
+	deploy := txs[0]
+	if !deploy.Success || deploy.In.Body.BitsSize() != 0 || !deploy.In.SrcAddr.Equals(owner) {
+		t.Errorf("deploy %d: success=%v from %s, expected an empty body from the owner", deploy.LT, deploy.Success, deploy.In.SrcAddr)
 	}
 
-	create := txs[len(txs)-1]
+	create := txs[1]
 	msg, ok := parse(t, create).(NewParentStatement)
 	if !ok {
 		t.Fatalf("expected NewParentStatement, got %T", parse(t, create))
 	}
-	if !create.Success || !create.In.SrcAddr.Equals(wallet) {
+	if !create.Success || !create.In.SrcAddr.Equals(author) {
 		t.Errorf("create: success=%v from=%s", create.Success, create.In.SrcAddr)
 	}
-	if msg.Data.Statement != "Тестовое утверждение" || msg.Data.URL != nil {
-		t.Errorf("data: %q %v", msg.Data.Statement, msg.Data.URL)
+	if msg.Data.Statement != question || msg.Data.URL == nil || *msg.Data.URL != "https://www.imdb.com/title/tt35520315/" || msg.Data.Lang != "en" {
+		t.Errorf("data: %q %v %q", msg.Data.Statement, msg.Data.URL, msg.Data.Lang)
 	}
 	if len(create.Out) != 1 || !create.Out[0].DstAddr.Equals(code.StatementAddress(master, 0, true)) {
 		t.Errorf("expected one out message to statement #0")
@@ -180,7 +185,6 @@ func TestStatementTransactions(t *testing.T) {
 	root, txs := loadFixture(t, "root")
 
 	var kinds []string
-	var urls []string
 	next := map[bool]int{} // next argument index per side
 	for _, tx := range txs {
 		if !tx.Success {
@@ -190,123 +194,97 @@ func TestStatementTransactions(t *testing.T) {
 		switch msg := parse(t, tx).(type) {
 		case SetStatementData:
 			kinds = append(kinds, "set")
-			if !tx.In.SrcAddr.Equals(master) || !msg.Owner.Equals(wallet) || msg.Data.Statement != "Тестовое утверждение" {
+			if !tx.In.SrcAddr.Equals(master) || !msg.Owner.Equals(author) || msg.Data.Statement != question {
 				t.Errorf("SetStatementData: from %s owner %s %q", tx.In.SrcAddr, msg.Owner, msg.Data.Statement)
 			}
 		case NewChildStatement:
-			kinds = append(kinds, "child")
+			kinds = append(kinds, side(msg.Pro))
 			expected := code.StatementAddress(root, uint32(next[msg.Pro]), msg.Pro)
 			next[msg.Pro]++
-			if len(tx.Out) != 1 || !tx.Out[0].DstAddr.Equals(expected) {
-				t.Errorf("NewChildStatement %q: wrong destination", msg.Data.Statement)
+			if len(tx.Out) != 1 || !tx.Out[0].DstAddr.Equals(expected) || !tx.In.SrcAddr.Equals(author) {
+				t.Errorf("NewChildStatement %q: wrong destination or sender", msg.Data.Statement)
 			}
-		case Vote:
-			kinds = append(kinds, "vote")
-			if len(tx.Out) != 1 || !tx.Out[0].DstAddr.Equals(code.VoteAddress(root, wallet)) {
-				t.Errorf("Vote: wrong destination")
-			}
-		case Donate:
-			kinds = append(kinds, "donate")
-			if len(tx.Out) != 1 || !tx.Out[0].DstAddr.Equals(wallet) {
-				t.Errorf("Donate: expected a payout to the author")
-			}
-		case SetUrl:
-			kinds = append(kinds, "url")
-			if !tx.In.SrcAddr.Equals(wallet) || msg.URL == nil {
-				t.Errorf("SetUrl: from %s url %v", tx.In.SrcAddr, msg.URL)
-			} else {
-				urls = append(urls, *msg.URL)
+			if msg.Data.Lang != "en" {
+				t.Errorf("NewChildStatement %q: lang %q", msg.Data.Statement, msg.Data.Lang)
 			}
 		default:
 			t.Errorf("unexpected %T", msg)
 		}
 	}
 
-	expected := []string{"set", "child", "child", "child", "vote", "vote", "donate", "url", "url"}
+	expected := []string{"set", "pro", "pro", "pro", "con"}
 	if fmt.Sprint(kinds) != fmt.Sprint(expected) {
 		t.Fatalf("kinds %v, expected %v", kinds, expected)
 	}
-	if fmt.Sprint(urls) != "[https://example.com https://web.archive.org]" {
-		t.Errorf("links %v", urls)
+}
+
+func side(pro bool) string {
+	if pro {
+		return "pro"
 	}
-	if v := parse(t, txs[4]).(Vote).Amount; v.Cmp(ton("0.5")) != 0 {
-		t.Errorf("first vote %s", v)
+	return "con"
+}
+
+func TestArgumentTransactions(t *testing.T) {
+	requireCurrentFixtures(t)
+	code := mustCode(t)
+	root, _ := loadFixture(t, "root")
+	arg, txs := loadFixture(t, "arg_pro")
+	if len(txs) != 2 {
+		t.Fatalf("expected set and vote, got %d txs", len(txs))
 	}
-	if v := parse(t, txs[5]).(Vote).Amount; v.Cmp(ton("0.2")) != 0 {
-		t.Errorf("second vote %s", v)
+
+	set, ok := parse(t, txs[0]).(SetStatementData)
+	if !ok || !txs[0].In.SrcAddr.Equals(root) || !set.Owner.Equals(author) {
+		t.Errorf("set: %T from %s", parse(t, txs[0]), txs[0].In.SrcAddr)
+	}
+	if set.Data.URL == nil || *set.Data.URL != "https://oversight.house.gov/hearing/unidentified-anomalous-phenomena-implications-on-national-security-public-safety-and-government-transparency/" {
+		t.Errorf("set: link %v", set.Data.URL)
+	}
+
+	vote, ok := parse(t, txs[1]).(Vote)
+	if !ok || vote.Amount.Cmp(ton("1")) != 0 || !txs[1].In.SrcAddr.Equals(author) ||
+		len(txs[1].Out) != 1 || !txs[1].Out[0].DstAddr.Equals(code.VoteAddress(arg, author)) {
+		t.Errorf("vote: %#v", parse(t, txs[1]))
 	}
 }
 
 func TestVoteTransactions(t *testing.T) {
 	requireCurrentFixtures(t)
-	root, _ := loadFixture(t, "root")
+	arg, _ := loadFixture(t, "arg_pro")
 	_, txs := loadFixture(t, "vote")
-	if len(txs) != 4 {
-		t.Fatalf("expected 4 vote txs, got %d", len(txs))
+	if len(txs) != 1 {
+		t.Fatalf("expected 1 tx of the first vote, got %d", len(txs))
+	}
+	if add, ok := parse(t, txs[0]).(AddVote); !ok || !txs[0].Success || add.Amount.Cmp(ton("1")) != 0 || !txs[0].In.SrcAddr.Equals(arg) {
+		t.Errorf("AddVote: %#v", parse(t, txs[0]))
 	}
 
-	for _, tx := range txs {
-		if !tx.Success {
-			t.Errorf("tx %d failed", tx.LT)
-		}
-	}
-
-	add1, ok1 := parse(t, txs[0]).(AddVote)
-	add2, ok2 := parse(t, txs[1]).(AddVote)
-	withdraw, ok3 := parse(t, txs[2]).(Withdraw)
-	_, ok4 := parse(t, txs[3]).(WithdrawAll)
-	if !ok1 || !ok2 || !ok3 || !ok4 {
-		t.Fatalf("unexpected message types")
-	}
-
-	if add1.Amount.Cmp(ton("0.5")) != 0 || add2.Amount.Cmp(ton("0.2")) != 0 || withdraw.Amount.Cmp(ton("0.3")) != 0 {
-		t.Errorf("amounts: %s %s %s", add1.Amount, add2.Amount, withdraw.Amount)
-	}
-	if !txs[0].In.SrcAddr.Equals(root) || !txs[2].In.SrcAddr.Equals(wallet) {
-		t.Errorf("senders: AddVote from %s, Withdraw from %s", txs[0].In.SrcAddr, txs[2].In.SrcAddr)
-	}
-}
-
-func TestDeletionTransactions(t *testing.T) {
-	requireCurrentFixtures(t)
-	code := mustCode(t)
-	root, _ := loadFixture(t, "root")
-	arg, txs := loadFixture(t, "arg_deleted")
-	if len(txs) != 3 {
-		t.Fatalf("expected set, vote, delete; got %d txs", len(txs))
+	// the second vote: 1 GRAM, then 0.5 taken back by its owner
+	arg2, _ := loadFixture(t, "arg_pro2")
+	_, txs = loadFixture(t, "vote2")
+	if len(txs) != 2 {
+		t.Fatalf("expected 2 txs of the second vote, got %d", len(txs))
 	}
 	for _, tx := range txs {
 		if !tx.Success {
 			t.Errorf("tx %d failed", tx.LT)
 		}
 	}
-
-	if _, ok := parse(t, txs[0]).(SetStatementData); !ok || !txs[0].In.SrcAddr.Equals(root) {
-		t.Errorf("first: %T from %s", parse(t, txs[0]), txs[0].In.SrcAddr)
+	add, ok1 := parse(t, txs[0]).(AddVote)
+	withdraw, ok2 := parse(t, txs[1]).(Withdraw)
+	if !ok1 || !ok2 {
+		t.Fatalf("unexpected message types %T %T", parse(t, txs[0]), parse(t, txs[1]))
 	}
-	if v, ok := parse(t, txs[1]).(Vote); !ok || v.Amount.Cmp(ton("0.1")) != 0 ||
-		len(txs[1].Out) != 1 || !txs[1].Out[0].DstAddr.Equals(code.VoteAddress(arg, wallet)) {
-		t.Errorf("vote: %#v", parse(t, txs[1]))
+	if add.Amount.Cmp(ton("1")) != 0 || withdraw.Amount.Cmp(ton("0.5")) != 0 {
+		t.Errorf("amounts: %s %s", add.Amount, withdraw.Amount)
 	}
-	del := txs[2]
-	if _, ok := parse(t, del).(DeleteStatement); !ok || !del.In.SrcAddr.Equals(wallet) {
-		t.Errorf("delete: %T from %s", parse(t, del), del.In.SrcAddr)
+	if !txs[0].In.SrcAddr.Equals(arg2) || !txs[1].In.SrcAddr.Equals(author) {
+		t.Errorf("senders: AddVote from %s, Withdraw from %s", txs[0].In.SrcAddr, txs[1].In.SrcAddr)
 	}
-	// the reserve goes back to the author
-	if len(del.Out) != 1 || !del.Out[0].DstAddr.Equals(wallet) {
-		t.Errorf("delete: expected a refund to the author")
-	}
-
-	// the vote outlives the statement and is withdrawn by its owner
-	_, votes := loadFixture(t, "vote_deleted")
-	if len(votes) != 2 {
-		t.Fatalf("expected 2 txs of the vote, got %d", len(votes))
-	}
-	if a, ok := parse(t, votes[0]).(AddVote); !ok || a.Amount.Cmp(ton("0.1")) != 0 || !votes[0].In.SrcAddr.Equals(arg) {
-		t.Errorf("AddVote: %#v", parse(t, votes[0]))
-	}
-	if _, ok := parse(t, votes[1]).(WithdrawAll); !ok || !votes[1].Success || !votes[1].In.SrcAddr.Equals(wallet) {
-		t.Errorf("WithdrawAll: %#v", parse(t, votes[1]))
+	// the withdrawn money goes back to the owner
+	if len(txs[1].Out) != 1 || !txs[1].Out[0].DstAddr.Equals(author) {
+		t.Errorf("withdraw: expected a payout to the owner")
 	}
 }
 

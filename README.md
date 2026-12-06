@@ -73,4 +73,4 @@ make test          # each test gets its own SQLite file in a temp dir
 make contracts     # after changing the contracts: copy build artifacts from ../vft-contract
 ```
 
-`internal/vft/testdata` holds real testnet transactions of a full scenario; parsing and processing are tested against them.
+`internal/vft/testdata` holds real mainnet transactions of the first scenario (a question, arguments, votes and a partial withdrawal); parsing and processing are tested against them.

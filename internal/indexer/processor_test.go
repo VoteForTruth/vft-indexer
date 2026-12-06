@@ -19,12 +19,14 @@ import (
 	"github.com/VoteForTruth/vft-indexer/internal/vft"
 )
 
-// The fixtures are real testnet transactions of the full scenario, see internal/vft/testdata.
+// The fixtures are real mainnet transactions of the first scenario, see internal/vft/testdata.
 var (
-	wallet  = address.MustParseAddr("0QDYVkbXA-Iix_5RcZpa2RSFRnU_U5ik1GA9pP-RpytyST7z")
-	master  = address.MustParseAddr("EQD8W1gEgzOT3CFO2XFe5DLIVxWWTzdalBzE1d-4jQBCT_mP")
-	root    = address.MustParseAddr("EQAp_01uq2jzDZpTU9Pr5LI69KuQ-So0rQzOgJbFTbrdc0f4")
-	deleted = address.MustParseAddr("EQC_Y9v1cteZt0h5FjieQT_5bGrei9DKEkLjo6tObC4uiyKV")
+	owner     = address.MustParseAddr("EQAgxEfmGnKGbq1EyeyEXp9Bneml6_oWNIRgIFoaHsItM57j")
+	author    = address.MustParseAddr("UQDq8S9aGJGnA4gng3fDsuqF4EYMlIIIYYN-RzVLYffxhasn")
+	master    = address.MustParseAddr("EQBAO9OYwjg7VbMv8osBr75DD8jmHCl_QXPdv7btz-aKpvYK")
+	root      = address.MustParseAddr("EQBj2mDoVGnYP-rtMRBCTcBrMMj7opeDYKe2uzALz_DkQt9o")
+	grusch    = address.MustParseAddr("EQC5sK8faRaNx1aY3uP5AVcamgDTn7rrP60AoAdITwA_9Oil")
+	officials = address.MustParseAddr("EQAkDNje9ZERLACkWeQZnRyNIFXe-_6TVHE7uBpCqMxH527n")
 )
 
 func testStore(t *testing.T) *store.Store {
@@ -37,7 +39,7 @@ func scenarioTxs(t *testing.T) []vft.Tx {
 	t.Helper()
 
 	var all []vft.Tx
-	for _, name := range []string{"master", "root", "arg_pro", "arg_con", "arg_deleted", "vote", "vote_deleted"} {
+	for _, name := range []string{"master", "root", "arg_pro", "arg_pro2", "arg_pro3", "arg_con", "vote", "vote2"} {
 		raw, err := os.ReadFile("../vft/testdata/" + name + ".json")
 		if err != nil {
 			t.Fatal(err)
@@ -89,7 +91,7 @@ func TestProcessorBuildsTreeAndEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	// the fixtures must be recorded on the current contracts (see internal/vft)
-	if !code.MasterAddress(wallet).Equals(master) {
+	if !code.MasterAddress(owner).Equals(master) {
 		t.Skip("testdata was recorded on an older contract version; re-record the scenario on the current master")
 	}
 
@@ -100,8 +102,8 @@ func TestProcessorBuildsTreeAndEvents(t *testing.T) {
 	txs := scenarioTxs(t)
 	applyAll(t, p, txs)
 
-	// the tree, the deleted argument included (it stays for its voters)
-	rows, err := st.DB().QueryContext(ctx, `select address, root, depth, pro, author, text, coalesce(url, ''), deleted_at is not null
+	// the tree
+	rows, err := st.DB().QueryContext(ctx, `select address, root, depth, pro, author, text, coalesce(url, ''), lang, deleted_at is not null
 		from statements order by depth, pro desc, idx`)
 	if err != nil {
 		t.Fatal(err)
@@ -111,40 +113,46 @@ func TestProcessorBuildsTreeAndEvents(t *testing.T) {
 		depth         int
 		pro           bool
 		author, text  string
-		url           string
+		url, lang     string
 		deleted       bool
 	}
 	var got []row
 	for rows.Next() {
 		var r row
-		if err = rows.Scan(&r.address, &r.root, &r.depth, &r.pro, &r.author, &r.text, &r.url, &r.deleted); err != nil {
+		if err = rows.Scan(&r.address, &r.root, &r.depth, &r.pro, &r.author, &r.text, &r.url, &r.lang, &r.deleted); err != nil {
 			t.Fatal(err)
 		}
 		got = append(got, r)
 	}
-	if len(got) != 4 {
-		t.Fatalf("expected 4 statements, got %+v", got)
+	if len(got) != 5 {
+		t.Fatalf("expected 5 statements, got %+v", got)
 	}
-	// the current link is the last one set by the author
-	if got[0].address != Raw(root) || got[0].depth != 0 || got[0].text != "Тестовое утверждение" || got[0].url != "https://web.archive.org" {
+	if got[0].address != Raw(root) || got[0].depth != 0 || got[0].text != "Is the US government hiding its contact with aliens?" ||
+		got[0].url != "https://www.imdb.com/title/tt35520315/" {
 		t.Errorf("root: %+v", got[0])
 	}
-	if got[1].text != "Однозначно да" || !got[1].pro || got[1].deleted || got[1].root != Raw(root) {
-		t.Errorf("pro argument: %+v", got[1])
+	wantArgs := []struct {
+		pro    bool
+		prefix string
+	}{
+		{true, "Former intelligence officer David Grusch"},
+		{true, "34 current and former US officials"},
+		{true, "Haim Eshed"},
+		{false, "The Pentagon’s AARO office"},
 	}
-	if got[2].address != Raw(deleted) || got[2].text != "Delete me" || !got[2].pro || !got[2].deleted {
-		t.Errorf("deleted argument: %+v", got[2])
-	}
-	if got[3].text != "Нафиг" || got[3].pro || got[3].depth != 1 || got[3].deleted {
-		t.Errorf("con argument: %+v", got[3])
+	for i, w := range wantArgs {
+		r := got[i+1]
+		if r.pro != w.pro || r.depth != 1 || r.root != Raw(root) || r.deleted || len(r.text) < len(w.prefix) || r.text[:len(w.prefix)] != w.prefix {
+			t.Errorf("argument %d: %+v", i, r)
+		}
 	}
 	for _, r := range got {
-		if r.author != Raw(wallet) {
-			t.Errorf("author of %s: %s", r.text, r.author)
+		if r.author != Raw(author) || r.lang != "en" {
+			t.Errorf("author/lang of %q: %s %s", r.text, r.author, r.lang)
 		}
 	}
 
-	// the public history of the root's link: created without one, replaced twice
+	// the public history of the root's link: created with one, never replaced
 	var history []string
 	hRows, err := st.DB().QueryContext(ctx, `select coalesce(url, '-') from url_history where statement = ?1 order by lt`, Raw(root))
 	if err != nil {
@@ -157,7 +165,7 @@ func TestProcessorBuildsTreeAndEvents(t *testing.T) {
 		}
 		history = append(history, u)
 	}
-	if fmt.Sprint(history) != "[- https://example.com https://web.archive.org]" {
+	if fmt.Sprint(history) != "[https://www.imdb.com/title/tt35520315/]" {
 		t.Errorf("link history %v", history)
 	}
 
@@ -172,34 +180,28 @@ func TestProcessorBuildsTreeAndEvents(t *testing.T) {
 		if err = evRows.Scan(&kind, &statement, &w, &amount); err != nil {
 			t.Fatal(err)
 		}
-		if w != Raw(wallet) {
+		if w != Raw(author) {
 			t.Errorf("%s: wallet %s", kind, w)
 		}
-		if kind == string(store.EventDonation) {
-			amount = "donation" // the exact value depends on fees
-		}
-		on := "root"
-		if statement == Raw(deleted) {
-			on = "deleted"
-		} else if statement != Raw(root) {
-			on = statement
+		on := statement
+		switch statement {
+		case Raw(grusch):
+			on = "grusch"
+		case Raw(officials):
+			on = "officials"
 		}
 		events = append(events, on+" "+kind+":"+amount)
 	}
 	expected := []string{
-		"deleted vote_added:100000000",
-		"deleted vote_revoked_all:",
-		"root vote_added:500000000",
-		"root vote_added:200000000",
-		"root vote_withdrawn:300000000",
-		"root vote_revoked_all:",
-		"root donation:donation",
+		"grusch vote_added:1000000000",
+		"officials vote_added:1000000000",
+		"officials vote_withdrawn:500000000",
 	}
 	if fmt.Sprint(events) != fmt.Sprint(expected) {
 		t.Fatalf("events\n%v\nexpected\n%v", events, expected)
 	}
 
-	// counters mirror the contracts: a deleted argument still counts
+	// counters mirror the contracts
 	contracts, err := st.LoadContracts(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -207,11 +209,11 @@ func TestProcessorBuildsTreeAndEvents(t *testing.T) {
 	if m := contracts[Raw(master)]; m.NextIdx != 1 {
 		t.Errorf("master next_idx %d", m.NextIdx)
 	}
-	if r := contracts[Raw(root)]; r.NextPro != 2 || r.NextCon != 1 {
+	if r := contracts[Raw(root)]; r.NextPro != 3 || r.NextCon != 1 {
 		t.Errorf("root counters %d/%d", r.NextPro, r.NextCon)
 	}
-	if len(contracts) != 7 {
-		t.Errorf("expected master, 4 statements and 2 votes, got %d contracts", len(contracts))
+	if len(contracts) != 8 {
+		t.Errorf("expected master, 5 statements and 2 votes, got %d contracts", len(contracts))
 	}
 
 	// replaying the same transactions (e.g. after a crash) changes nothing
@@ -224,7 +226,7 @@ func TestProcessorBuildsTreeAndEvents(t *testing.T) {
 	if err = st.DB().QueryRowContext(ctx, `select (select count(*) from events) + (select count(*) from statements)`).Scan(&count); err != nil {
 		t.Fatal(err)
 	}
-	if count != 11 {
+	if count != 8 {
 		t.Errorf("replay duplicated data: %d rows", count)
 	}
 }
