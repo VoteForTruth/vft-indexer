@@ -1,0 +1,15 @@
+# Watchdog of the indexer: an alert to the service Telegram channel when the last
+# indexed block hasn't moved for 10 minutes (see watch.sh). Started by
+# vft-indexer-watch.timer; a copy of /etc/systemd/system/vft-indexer-watch.service.
+[Unit]
+Description=Vote For Truth indexer watchdog (stuck scanning -> Telegram)
+After=vft-indexer.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/vft-indexer/watch.sh
+StateDirectory=vft-indexer-watch
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true

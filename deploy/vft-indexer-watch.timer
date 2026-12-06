@@ -1,0 +1,11 @@
+# Runs vft-indexer-watch.service every 5 minutes; a copy of
+# /etc/systemd/system/vft-indexer-watch.timer.
+[Unit]
+Description=Vote For Truth indexer watchdog every 5 minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target

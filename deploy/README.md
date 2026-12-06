@@ -22,6 +22,28 @@ sudo systemctl daemon-reload && sudo systemctl enable vft-indexer
 ../deploy.sh                                                     # бинарник и запуск
 ```
 
+## Алерты
+
+Как у Эфира и Айды: бот `@VoteForTruthBot` пишет в закрытый служебный Telegram-канал.
+
+- **Падение** — `notify-failure.sh` в `ExecStopPost` юнита: systemd перезапускает
+  индексатор сам, а скрипт сообщает причину.
+- **Зависание** — `watch.sh` по таймеру `vft-indexer-watch.timer` раз в 5 минут: если
+  последний обработанный блок (`/health`) не двигается 10 минут или API не отвечает —
+  один алерт, и ещё один, когда индексатор снова пошёл.
+
+Скрипты ставит в `/opt/vft-indexer` `../deploy.sh`. Один раз на сервере:
+
+```bash
+sudo install -m 600 alert.env.example /etc/vft-indexer/alert.env   # вписать токен бота и chat_id канала
+sudo install -m 644 vft-indexer.service vft-indexer-watch.service vft-indexer-watch.timer /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now vft-indexer-watch.timer
+```
+
+`chat_id` канала: бот — администратор канала, в канале опубликовать любое сообщение, затем
+`curl -s "https://api.telegram.org/bot<токен>/getUpdates"` → `channel_post.chat.id`.
+Проверить падение: `sudo kill -9 $(systemctl show -p MainPID --value vft-indexer)`.
+
 ## Модерация
 
 ```bash

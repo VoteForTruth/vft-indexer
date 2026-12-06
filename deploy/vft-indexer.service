@@ -19,6 +19,9 @@ EnvironmentFile=/etc/vft-indexer/env
 ExecStart=/opt/vft-indexer/vft-indexer
 Restart=on-failure
 RestartSec=5
+# an alert to the service Telegram channel on a crash; "+" runs it as root, which
+# can read the token (/etc/vft-indexer/alert.env) and the journal
+ExecStopPost=+/opt/vft-indexer/notify-failure.sh %n
 # The host is shared with Ether and Aida (2 GB RAM). The indexer needs tens of
 # megabytes; the limit keeps a runaway one from hurting the neighbours.
 MemoryHigh=150M

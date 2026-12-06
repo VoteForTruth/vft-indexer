@@ -24,7 +24,11 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /tm
 
 echo "==> upload and restart"
 scp -q /tmp/vft-indexer-linux "$SSH_HOST:/tmp/vft-indexer.new"
+# alert scripts (see deploy/README.md, "Alerts")
+scp -q deploy/notify-failure.sh deploy/watch.sh "$SSH_HOST:/tmp/"
 ssh "$SSH_HOST" 'set -e
+sudo install -o root -g root -m 755 /tmp/notify-failure.sh /tmp/watch.sh /opt/vft-indexer/
+rm -f /tmp/notify-failure.sh /tmp/watch.sh
 sudo install -o root -g root -m 755 /tmp/vft-indexer.new /opt/vft-indexer/vft-indexer.new
 sudo mv /opt/vft-indexer/vft-indexer.new /opt/vft-indexer/vft-indexer
 rm -f /tmp/vft-indexer.new
