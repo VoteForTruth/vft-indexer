@@ -1,0 +1,14 @@
+# New questions to the service Telegram channel (see new-questions.py). Started
+# by vft-indexer-news.timer; a copy of /etc/systemd/system/vft-indexer-news.service.
+[Unit]
+Description=Vote For Truth new questions -> Telegram
+After=vft-indexer.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/vft-indexer/new-questions.py
+StateDirectory=vft-indexer-news
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true

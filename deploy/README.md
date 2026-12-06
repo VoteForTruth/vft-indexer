@@ -31,13 +31,16 @@ sudo systemctl daemon-reload && sudo systemctl enable vft-indexer
 - **Зависание** — `watch.sh` по таймеру `vft-indexer-watch.timer` раз в 5 минут: если
   последний обработанный блок (`/health`) не двигается 10 минут или API не отвечает —
   один алерт, и ещё один, когда индексатор снова пошёл.
+- **Новые вопросы** — `new-questions.py` по таймеру `vft-indexer-news.timer` раз в минуту:
+  каждый новый вопрос (не аргумент) — в канал: текст, источник, автор, ссылка в Mini App и
+  команда `hide`. Первый запуск только запоминает уже имеющиеся вопросы.
 
 Скрипты ставит в `/opt/vft-indexer` `../deploy.sh`. Один раз на сервере:
 
 ```bash
 sudo install -m 600 alert.env.example /etc/vft-indexer/alert.env   # вписать токен бота и chat_id канала
-sudo install -m 644 vft-indexer.service vft-indexer-watch.service vft-indexer-watch.timer /etc/systemd/system/
-sudo systemctl daemon-reload && sudo systemctl enable --now vft-indexer-watch.timer
+sudo install -m 644 vft-indexer.service vft-indexer-watch.service vft-indexer-watch.timer vft-indexer-news.service vft-indexer-news.timer /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now vft-indexer-watch.timer vft-indexer-news.timer
 ```
 
 `chat_id` канала: бот — администратор канала, в канале опубликовать любое сообщение, затем

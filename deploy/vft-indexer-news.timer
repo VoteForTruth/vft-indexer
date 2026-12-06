@@ -1,0 +1,12 @@
+# Runs vft-indexer-news.service every minute; a copy of
+# /etc/systemd/system/vft-indexer-news.timer.
+[Unit]
+Description=Vote For Truth new questions every minute
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target
