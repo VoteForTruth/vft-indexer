@@ -165,6 +165,11 @@ func TestStatementDetail(t *testing.T) {
 	if st.Result.ProWeight != nano(10).String() || st.Result.ConWeight != nano(8).String() {
 		t.Errorf("result: %+v", st.Result)
 	}
+	// answering: alice and bob on the pro side, dave on the con side; carol
+	// revoked, eve's argument is hidden
+	if st.Result.Voters != 3 {
+		t.Errorf("result voters: %d, want 3", st.Result.Voters)
+	}
 	if st.Arguments.Pro != 2 || st.Arguments.Con != 1 {
 		t.Errorf("arguments: %+v", st.Arguments)
 	}

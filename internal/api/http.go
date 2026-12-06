@@ -110,6 +110,9 @@ type resultJSON struct {
 	ConWeight string `json:"con_weight"`
 	ProAmount string `json:"pro_amount"`
 	ConAmount string `json:"con_amount"`
+	// distinct wallets voting for its direct arguments: those who answer the
+	// question, unlike votes for the statement itself, which raise it
+	Voters int `json:"voters"`
 }
 
 type statementJSON struct {
@@ -209,7 +212,11 @@ func (s *Server) statementJSON(st statementRow, t tree) statementJSON {
 
 	var args argumentsJSON
 	proW, conW, proA, conA := new(big.Int), new(big.Int), new(big.Int), new(big.Int)
+	answering := map[string]bool{}
 	for _, c := range t.children[st.Address] {
+		for _, v := range t.tallies[c.Address].voters(t.now) {
+			answering[v.wallet] = true
+		}
 		cs := t.tallies[c.Address].stats(t.now)
 		if c.Pro {
 			args.Pro++
@@ -243,7 +250,7 @@ func (s *Server) statementJSON(st statementRow, t tree) statementJSON {
 		},
 		Donations:  t.tallies[st.Address].donations.String(),
 		Arguments:  args,
-		Result:     resultJSON{ProWeight: proW.String(), ConWeight: conW.String(), ProAmount: proA.String(), ConAmount: conA.String()},
+		Result:     resultJSON{ProWeight: proW.String(), ConWeight: conW.String(), ProAmount: proA.String(), ConAmount: conA.String(), Voters: len(answering)},
 		Deletable:  st.Deletable,
 		URLChanged: st.URLChanged,
 	}
