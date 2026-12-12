@@ -8,7 +8,7 @@
 | настройки | `/etc/vft-indexer/env` (образец — `env.example`) |
 | база SQLite | `/var/lib/vft-indexer/vft-indexer.db` |
 | юнит | `/etc/systemd/system/vft-indexer.service` (копия — `vft-indexer.service`) |
-| API | `127.0.0.1:8090`, снаружи — `https://votefortruth.org/api/*` (Caddy срезает `/api`) |
+| API | `127.0.0.1:8090`, снаружи — `https://app.votefortruth.org/api/*` (Caddy срезает `/api`) |
 
 ## Первая установка (один раз)
 
